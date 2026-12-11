@@ -3,7 +3,14 @@
 import { firstMic, loadOrder } from './mics.ts';
 import { clientOs } from './device.ts';
 
-export type Recording = { wav: Blob; seconds: number; heard: boolean };
+export type Recording = {
+  wav: Blob;
+  seconds: number;
+  heard: boolean;
+  /** Real-time dictation (dictlive.ts): the text streamed while recording, or null when nothing streamed (then the
+   *  recording is transcribed). */
+  said?: Promise<string | null>;
+};
 
 /** Float samples (any rate) to a 16 kHz mono 16-bit WAV. */
 export function encodeWav(samples: Float32Array, rate: number): Blob {
@@ -56,9 +63,12 @@ export class Recorder {
   private lastLevel = 0;
   started = 0;
   private onLevel: (l: number) => void;
+  /** Each block of samples as it comes (real-time dictation, dictlive.ts). */
+  private onBlock: ((block: Float32Array, rate: number) => void) | null;
 
-  constructor(onLevel: (l: number) => void) {
+  constructor(onLevel: (l: number) => void, onBlock?: (block: Float32Array, rate: number) => void) {
     this.onLevel = onLevel;
+    this.onBlock = onBlock ?? null;
   }
 
   static supported(): boolean {
@@ -77,6 +87,7 @@ export class Recorder {
     this.node.onaudioprocess = (e) => {
       const block = new Float32Array(e.inputBuffer.getChannelData(0));
       this.chunks.push(block);
+      this.onBlock?.(block, this.ctx?.sampleRate ?? 48000);
       const db = dbfs(block);
       if (db > -42) this.loud += block.length / (this.ctx?.sampleRate ?? 48000);
       const now = performance.now();

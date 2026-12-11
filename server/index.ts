@@ -41,7 +41,7 @@ import { handleLiveView, planBrowsers, startBrowsers, stopBrowsers } from './bro
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
 import { fromThisMachine, localRefused, resolveCtx, viaUnixSocket } from './identity.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
-import { asPerson } from './settings.ts';
+import { asPerson, getSettings } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
@@ -57,7 +57,9 @@ import * as places from './routes/places.ts';
 import * as browser from './routes/browser.ts';
 import * as system from './routes/system.ts';
 import * as speechRoutes from './routes/speech.ts';
-import { speechFirstRun } from './dictate.ts';
+import { finishText, liveEngine, speechFirstRun } from './dictate.ts';
+import { relayLive } from './speech/stream.ts';
+import { speechPrefs } from './speech/prefs.ts';
 import * as settings from './routes/settings.ts';
 import * as mac from './routes/mac.ts';
 import * as media from './routes/media.ts';
@@ -480,6 +482,14 @@ const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Dupl
         batches.delete(ws);
         alive.delete(ws);
       });
+    } else if (url.pathname === '/dictate-stream') {
+      // Live dictation (server/speech/stream.ts): the person's streaming speech to text with their key, which stays
+      // here. Closed with 4404 when there is none: the page then transcribes the recording after the stop as before.
+      if (!getSettings().voice) return void ws.close(4403, 'voice input is off');
+      const engine = liveEngine(ctx.person);
+      if (!engine) return void ws.close(4404, 'no streaming speech to text');
+      const p = speechPrefs(ctx.person);
+      relayLive(ws, { provider: engine.provider, key: engine.key, languages: p.languages, removeFillers: p.removeFillers, finish: (t) => finishText(t, p, p.languages.length === 1 ? p.languages[0] : 'auto') });
     } else if (url.pathname.startsWith('/pty/')) {
       const id = url.pathname.slice(5);
       // A terminal runs code as its owner: only they see its output and type into it.

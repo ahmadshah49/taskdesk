@@ -17,7 +17,7 @@ import { claudeInstalled } from '../claudebin.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
 import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
-import { boxDraftOf, cleanup, dictationStatus, finishText, guessLanguage, transcribe } from '../dictate.ts';
+import { boxDraftOf, cleanup, dictationStatus, finishText, guessLanguage, liveEngine, transcribe } from '../dictate.ts';
 import { languagesOf, speechPrefs } from '../speech/prefs.ts';
 import { saveVoice, voiceOf, voiceText } from '../voice.ts';
 import { openTerminal } from '../terminal.ts';
@@ -306,7 +306,9 @@ export function register(router: Router) {
         const s = dictationStatus(ctx.person);
         const off = !getSettings().voice;
         // `languages`: the person's dictation languages, for engines on their device (Apple Speech needs one).
-        return json(res, 200, { ...s, installed: s.installed && !off, off, languages: languagesOf(speechPrefs(ctx.person), getSettings(ctx.person).language) });
+        // `live`: a streaming engine is set up, so the box shows the words while the person speaks (/dictate-stream).
+        // Never the key, only whether there is one.
+        return json(res, 200, { ...s, installed: s.installed && !off, off, live: !off && !!liveEngine(ctx.person), languages: languagesOf(speechPrefs(ctx.person), getSettings(ctx.person).language) });
       }
       if (method === 'POST') {
         if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Behavior).' });

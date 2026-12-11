@@ -530,7 +530,7 @@ const rawApi = {
   soundBytes,
   removeSound: (id: string) => call('DELETE', `/api/sounds/${encodeURIComponent(id)}`),
   /** Whether this Taskdesk has speech to text (voice messages need it). */
-  speech: () => call<{ installed: boolean; off?: boolean }>('GET', '/api/dictate'),
+  speech: () => call<{ installed: boolean; off?: boolean; live?: boolean }>('GET', '/api/dictate'),
   speechStatus: () => call<SpeechStatus>('GET', '/api/speech'),
   speechPrefs: (patch: Partial<SpeechPrefs>) => call<{ prefs: SpeechPrefs }>('POST', '/api/speech/prefs', patch),
   speechMachine: (patch: { acceleration?: 'auto' | 'cpu' | 'gpu'; unload?: number }) => call('POST', '/api/speech/machine', patch),

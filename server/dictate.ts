@@ -9,7 +9,7 @@ import { getSettings } from './settings.ts';
 import { listProviders, readKeyFor } from './providers.ts';
 import { isMultiplayer } from './people.ts';
 import { SPEECH_MODELS, effectiveLanguage, setupModel, speechModel, type SpeechModel } from './speech/catalog.ts';
-import { cloudReady, cloudTranscribe, CLOUD_LABELS, DEFAULT_MODELS } from './speech/cloud.ts';
+import { cloudKey, cloudReady, cloudTranscribe, CLOUD_LABELS, DEFAULT_MODELS } from './speech/cloud.ts';
 import { BENCH_SECONDS, WHISPER_CPP, benchOf, benchWav, isSlow, measure, recordBench, tooSlow } from './speech/bench.ts';
 import { abortError, engineSupported, localTranscribe as modelTranscribe, speechTier } from './speech/engine.ts';
 import { mainCleanupModel, providerCleanup } from './speech/llm.ts';
@@ -164,6 +164,20 @@ export function speechRoute(person?: string | null): { engine: 'off' | 'local' |
   // Local speech is here but measured as far too slow: say so instead of letting every message time out.
   if (localDictation() || SPEECH_MODELS.some((m) => isReady(m))) return { engine: 'none', label: tooSlowText(), slow: true };
   return { engine: 'none', label: 'Not set up' };
+}
+
+/** The streaming engine for live dictation (server/speech/stream.ts): the words come back while the person speaks.
+ *  Only where their audio goes to that provider anyway: their pick in Settings › Voice is OpenAI or xAI with a key, or
+ *  Automatic already uses the server's OpenAI key (a Mac's Automatic stays on the Mac). null: none; the recording is
+ *  transcribed after the stop as before (voicetext.ts). */
+export function liveEngine(person?: string | null): { provider: 'openai' | 'xai'; key: string } | null {
+  const p = speechPrefs(person);
+  if (p.engine === 'cloud' && (p.cloud?.provider === 'openai' || p.cloud?.provider === 'xai')) {
+    const key = cloudKey(p.cloud.provider, person);
+    return key ? { provider: p.cloud.provider, key } : null;
+  }
+  if (p.engine === 'auto' && speechRoute(person).engine === 'legacy' && (cloudFirst() || !localWhisperUsable()) && CLOUD_KEY()) return { provider: 'openai', key: CLOUD_KEY() };
+  return null;
 }
 
 /** Whether speech to text works for `person`: their choice in Settings › Voice (a local model, Apple's speech, a cloud

@@ -4,9 +4,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type VoiceMeta } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Button, IconButton } from "./ui/parts.tsx";
+import { Button, IconButton, Spinner } from "./ui/parts.tsx";
 import { askSpeechAgain, clock, micErrorHere, Recorder, voiceBubble, type Recording } from "./voice.ts";
 import { clearError, dropWorking, errorOf, watch as watchDictation, working } from "./voicetext.ts";
+import { openStream, StreamDictation } from "./dictlive.ts";
 import { getLang, translate, useT } from "./i18n.ts";
 
 /** Speech to text for this person: works (`ready`), not set up anywhere yet (`setup`: the mic leads to Settings › Voice),
@@ -17,6 +18,8 @@ let speech: Promise<SpeechState> | null = null;
 /** The last answer, so a box that opens again shows the mic at once (no pop-in). */
 let speechOk = false;
 let speechState: SpeechState = "off";
+/** The service has a streaming engine (GET /api/dictate `live`): the words show while the person speaks (dictlive.ts). */
+let speechLive = false;
 type DesktopApple = { appleSpeech?: () => Promise<{ on: boolean }> };
 const appleOn = () => {
   const d = (window as Window & { taskdeskApp?: DesktopApple }).taskdeskApp;
@@ -24,6 +27,7 @@ const appleOn = () => {
 };
 async function askSpeech(): Promise<SpeechState> {
   const s = await api.speech();
+  speechLive = !!s.live && !s.off;
   if (s.off) return "off";
   if (s.installed || (await appleOn())) return "ready";
   return "setup";
@@ -88,6 +92,9 @@ export type Voice = {
   recording: boolean;
   started: number;
   levels: number[];
+  /** Real-time dictation: this recording streams (dictlive.ts), and the words heard so far. */
+  streaming: boolean;
+  live: string;
   error: string | null;
   start: () => Promise<void>;
   /** Stops and gives the recording; null when nothing was said (nothing to send). */
@@ -101,7 +108,10 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
   const speechNow = useVoiceAvailable();
   const available = speechNow === "ready";
   const rec = useRef<Recorder | null>(null);
+  const stream = useRef<StreamDictation | null>(null);
   const [recording, setRecording] = useState(false);
+  const [streaming, setStreaming] = useState(false);
+  const [live, setLive] = useState("");
   const [levels, setLevels] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [started, setStarted] = useState(0);
@@ -112,7 +122,13 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
     if (rec.current) return;
     setError(null);
     setLevels([]);
-    const r = new Recorder((l) => setLevels((all) => [...all.slice(-119), l]));
+    setLive("");
+    // With a streaming engine the words come while speaking; it connects at once, while the microphone starts.
+    const d = speechLive ? new StreamDictation({ open: openStream, onText: setLive, onError: (m) => setError(m) }) : null;
+    d?.begin();
+    stream.current = d;
+    setStreaming(!!d);
+    const r = new Recorder((l) => setLevels((all) => [...all.slice(-119), l]), d ? (b, rate) => d.push(b, rate) : undefined);
     rec.current = r;
     try {
       await r.start();
@@ -120,30 +136,50 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
       setRecording(true);
     } catch (e) {
       rec.current = null;
+      stream.current = null;
+      d?.cancel();
+      setStreaming(false);
       r.cancel();
       setError(micErrorHere(e, (s) => translate(getLang(), s)));
     }
   }, []);
   const stop = useCallback(async () => {
     const r = rec.current;
+    const d = stream.current;
     rec.current = null;
+    stream.current = null;
     setRecording(false);
+    setStreaming(false);
+    setLive("");
     if (!r) return null;
     const out = await r.stop();
-    return out.heard && out.seconds >= 0.5 ? out : null;
+    // The streamed text goes along: voicetext.ts uses it instead of transcribing the recording.
+    const said = d?.finish();
+    if (!(out.heard && out.seconds >= 0.5)) return null;
+    return said ? { ...out, said } : out;
   }, []);
   const cancel = useCallback(() => {
     rec.current?.cancel();
+    stream.current?.cancel();
     rec.current = null;
+    stream.current = null;
     setRecording(false);
+    setStreaming(false);
+    setLive("");
   }, []);
   const toggle = useCallback(() => {
     if (rec.current) void stop().then((r) => stopRef.current(r));
     else void start();
   }, [start, stop]);
   // A recording never outlives its box.
-  useEffect(() => () => rec.current?.cancel(), []);
-  return { available, setup: speechNow === "setup", recording, started, levels, error, start, stop, cancel, toggle };
+  useEffect(
+    () => () => {
+      rec.current?.cancel();
+      stream.current?.cancel();
+    },
+    [],
+  );
+  return { available, setup: speechNow === "setup", recording, started, levels, streaming, live, error, start, stop, cancel, toggle };
 }
 
 /** ⌃⌥R in a box: start a voice message, again: send it. */
@@ -220,6 +256,32 @@ export function VoiceBar({ voice }: { voice: Voice }) {
       </button>
     </div>
   );
+}
+
+/** Real-time dictation (dictlive.ts): the words heard so far, above the box's bottom row while recording, in muted
+ *  italics; "Transcribing" with a spinner until the first words. At ✓ they go into the box (voicetext.ts). Nothing
+ *  without a streaming engine: the text comes after ✓ as before. */
+export function VoiceLive({ voice }: { voice: Voice }) {
+  const tr = useT();
+  if (!voice.recording || !voice.streaming) return null;
+  return (
+    <div className="voice-live" role="status" aria-live="polite">
+      {voice.live ? (
+        <span className="voice-live-text">{tailOf(voice.live)}</span>
+      ) : (
+        <span className="voice-live-wait">
+          <Spinner size="sm" label={tr("Transcribing")} />
+          {tr("Transcribing")}
+          <span className="voice-live-dots" aria-hidden="true" />
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The newest words of a long dictation, so the line always shows what was just said. */
+function tailOf(text: string, max = 160): string {
+  return text.length > max ? `…${text.slice(-max).replace(/^\S*\s/, "")}` : text;
 }
 
 /** The live waveform of a recording (the reply box's recording bar, Settings › Voice › Test). */

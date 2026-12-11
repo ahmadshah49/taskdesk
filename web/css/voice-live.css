@@ -1,0 +1,10 @@
+/* Real-time dictation (web/dictlive.ts, VoiceLive in web/Voice.tsx): while recording with a streaming engine, the
+   words heard so far show above the box's bottom row in muted italics; "Transcribing" with a spinner and counting dots
+   until the first words. At ✓ they go into the box. */
+.voice-live { display: flex; align-items: center; min-height: 24px; padding: 2px 2px 4px; font-size: var(--fs-sm); }
+.voice-live-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-style: italic; color: var(--ink-muted); }
+.voice-live-wait { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-faint); }
+.voice-live .spin { width: 12px; height: 12px; border-color: color-mix(in srgb, var(--ink-faint) 30%, transparent); border-top-color: var(--ink-muted); }
+/* "Transcribing" with dots that count 1, 2, 3 and start again. */
+.voice-live-dots::after { content: "..."; display: inline-block; overflow: hidden; vertical-align: bottom; width: 0; margin-left: -4px; animation: voice-live-dots 1.2s steps(4, end) infinite; }
+@keyframes voice-live-dots { to { width: 3.2ch; } }

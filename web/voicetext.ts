@@ -1,7 +1,9 @@
 // Dictation into a box (the reply box, New task): the mic records, the text comes into the box to edit, and Send while
 // it is still being transcribed sends the text once it is ready. The speech goes the way the person picked
 // (Settings › Voice): through Taskdesk (the service transcribes the uploaded recording and cleans it up, server/voice.ts)
-// or Apple Speech on this Mac (the desktop app, electron/dictation.cjs `appleTest`, with the same clean-up).
+// or Apple Speech on this Mac (the desktop app, electron/dictation.cjs `appleTest`, with the same clean-up). With a
+// streaming engine (OpenAI or xAI) the words were streamed while recording (dictlive.ts): that text is cleaned up the
+// same way and no recording is uploaded.
 // The jobs live here, not in a box: leaving the task (or closing the box) keeps them. A text nobody shows goes into that
 // box's saved draft; a send waits for it in the background (with Taskdesk transcribing, the service does the wait, so
 // even closing the app loses nothing once the upload is done).
@@ -94,6 +96,14 @@ export function dictate(box: string, recording: Recording, draft?: BoxDraft): vo
   let resolveRec: (id: string | null) => void = () => {};
   const rec = new Promise<string | null>((ok) => (resolveRec = ok));
   const text = (async () => {
+    // Real-time dictation (dictlive.ts): the text streamed while recording is the text; the clean-up still runs with
+    // the box around it. Nothing streamed: the recording is transcribed below.
+    const streamed = recording.said ? await recording.said.catch(() => null) : null;
+    if (streamed !== null) {
+      resolveRec(null);
+      if (!streamed) return "";
+      return (await api.cleanupDictated(streamed, draft ?? { before: "", after: "" }).catch(() => streamed)).trim();
+    }
     if (await appleHere()) {
       resolveRec(null);
       const r = await desktop()!.appleSpeechTest!(await recording.wav.arrayBuffer());

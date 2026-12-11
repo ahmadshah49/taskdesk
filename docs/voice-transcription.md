@@ -52,8 +52,10 @@ Every engine's text gets the same fixes:
 | Use | First engine | Backup |
 | --- | --- | --- |
 | Voice message (sent at once, transcribed afterwards) | Mistral Voxtral Small Transcribe 3.0 through the person's own OpenRouter key (`OPENROUTER_API_KEY` provider key, or `TASKDESK_SECRET_OPENROUTER_KEY` for the whole server) | OpenAI `gpt-transcribe`, started at the same time; used alone when Voxtral fails, takes more than 20 s, or its text is far too short. When both answer, OpenAI `gpt-4.1-mini` merges the two transcripts into one (it waits at most 5 s for the backup) |
-| Live dictation (text into the reply box) | OpenAI `gpt-transcribe` (about 1 s); Voxtral when the server has no OpenAI key | `whisper-1` when the text is far too short |
+| Live dictation (text into the reply box; the page streams with OpenAI or xAI, see below) | OpenAI `gpt-transcribe` (about 1 s); Voxtral when the server has no OpenAI key | `whisper-1` when the text is far too short |
 | Mac | whisper.cpp large-v3-turbo on the Mac itself; nothing leaves the machine (never OpenRouter; OpenAI only with `TASKDESK_SECRET_OPENAI_KEY`) | |
+
+**Real-time in the box:** when the person's Settings › Voice engine is OpenAI or xAI with a key (or Automatic on a server with the server's OpenAI key), the page streams the microphone and the words show while you speak (OpenAI `gpt-live-transcribe`, xAI `grok-voice-transcribe-2.0`, through the service, which keeps the key). At ✓ that text gets the same clean-up and goes into the box; nothing is uploaded. Other engines transcribe the recording after ✓.
 
 Without an OpenRouter key, voice messages use `gpt-transcribe` like dictation. Settings: `TASKDESK_VOICE_STT_MODEL` (an OpenRouter speech model, or `off`), `TASKDESK_STT_MODEL`, `TASKDESK_STT_RETRY_MODEL`, `TASKDESK_VOICE_STT_WAIT_MS`, `TASKDESK_VOICE_MERGE_WAIT_MS`.
 

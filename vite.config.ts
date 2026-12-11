@@ -11,6 +11,7 @@ export default defineConfig({
       '/api': { target: 'http://127.0.0.1:5270', headers: { host: '127.0.0.1:5270' } },
       '/ws': { target: 'ws://127.0.0.1:5270', ws: true },
       '/pty': { target: 'ws://127.0.0.1:5270', ws: true },
+      '/dictate-stream': { target: 'ws://127.0.0.1:5270', ws: true },
     },
   },
 });

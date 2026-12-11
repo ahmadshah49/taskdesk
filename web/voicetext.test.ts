@@ -11,12 +11,16 @@ const store = new Map<string, string>();
 // The service: POST /api/voice gives an id; GET /api/voice/<id>/text gives the text once `ready` is called.
 let ready: (text: string) => void = () => {};
 let textReady = new Promise<string>((ok) => (ready = ok));
-(globalThis as { fetch?: unknown }).fetch = async (url: string, init?: { method?: string }) => {
+const uploads: string[] = [];
+const service = async (url: string, init?: { method?: string; body?: string }) => {
   const json = (v: unknown) => ({ ok: true, status: 200, json: async () => v });
-  if (url.startsWith('/api/voice?') && init?.method === 'POST') return json({ id: 'rec-1', seconds: 2 });
+  if (url.startsWith('/api/voice?') && init?.method === 'POST') return uploads.push(url), json({ id: 'rec-1', seconds: 2 });
+  // The clean-up (real-time dictation's streamed text goes through it too): marks the text it cleaned.
+  if (url === '/api/dictate/cleanup') return json({ text: `${JSON.parse(String(init?.body)).text} (clean)` });
   if (url === '/api/voice/rec-1/text') return json({ state: 'done', text: await textReady });
   throw new Error(`unexpected ${url}`);
 };
+(globalThis as { fetch?: unknown }).fetch = service;
 
 const v = await import('./voicetext.ts');
 const recording = { wav: new Blob([new Uint8Array(44)]), seconds: 2, heard: true } as never;
@@ -91,4 +95,34 @@ test("fitQuery: box text for the URL stays under 4 KB encoded, keeping the part 
   const after = fitQuery("НАЧАЛО" + cyr, "start");
   assert.ok(after.startsWith("НАЧАЛО"));
   assert.equal(fitQuery("short", "end"), "short");
+});
+
+test('real-time dictation: the streamed text goes into the box after the clean-up, and nothing is uploaded', async () => {
+  (globalThis as { fetch?: unknown }).fetch = service;
+  v._reset();
+  uploads.length = 0;
+  const got: string[] = [];
+  const close = v.showBox('t9', (x) => got.push(x));
+  v.dictate('t9', { ...(recording as object), said: Promise.resolve('streamed words') } as never, { before: 'Fix the', after: '' });
+  for (let i = 0; i < 5; i++) await tick();
+  assert.deepEqual(got, ['streamed words (clean)']);
+  assert.equal(uploads.length, 0, 'no upload: the words were streamed');
+  close();
+});
+
+test('real-time dictation that streamed nothing: the recording is uploaded and transcribed as before', async () => {
+  (globalThis as { fetch?: unknown }).fetch = service;
+  v._reset();
+  uploads.length = 0;
+  ready = () => {};
+  textReady = new Promise<string>((ok) => (ready = ok));
+  const got: string[] = [];
+  const close = v.showBox('t8', (x) => got.push(x));
+  v.dictate('t8', { ...(recording as object), said: Promise.resolve(null) } as never);
+  for (let i = 0; i < 3; i++) await tick();
+  assert.equal(uploads.length, 1);
+  ready('from the upload');
+  for (let i = 0; i < 5; i++) await tick();
+  assert.deepEqual(got, ['from the upload']);
+  close();
 });
