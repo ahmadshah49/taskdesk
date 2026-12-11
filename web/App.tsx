@@ -3024,10 +3024,18 @@ export function App() {
       if (denied(t, t.status === "archived" ? "unarchive" : "archive")) return;
       const un = t.status === "archived";
       remember(t, un ? "Unarchived {title}" : "Archived {title}");
+      // Unarchiving the open chat (its hover button or the row menu): go on to its neighbour in Archive, as E does.
+      // Else the open chat keeps its row there (the open task keeps its row when its status changes) until the person
+      // leaves Archive.
+      if (un && t.id === rowSel) {
+        const i = list.findIndex((x) => x.id === t.id);
+        const next = list[i + 1] ?? list[i - 1];
+        setSelected(next?.id ?? null);
+      }
       flash(un ? tr("Moved back to Needs you") : tr("Archived"), { undo: true });
       void mutate(t.id, un ? patches.unarchive() : patches.archive(), () => api.action(t.id, un ? "unarchive" : "archive")).catch((e) => flash((e as Error).message));
     },
-    [denied, remember, flash, mutate],
+    [denied, remember, flash, mutate, rowSel, list],
   );
   const deleteRow = useCallback(
     async (t: Task) => {
